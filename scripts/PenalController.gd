@@ -4,6 +4,7 @@ const StadiumBuilderScript = preload("res://scripts/StadiumBuilder.gd")
 const GoalkeeperControllerScript = preload("res://scripts/GoalkeeperController.gd")
 const KickerControllerScript = preload("res://scripts/KickerController.gd")
 const GoalDetectorScript = preload("res://scripts/GoalDetector.gd")
+const VarStreamClientScript = preload("res://scripts/VarStreamClient.gd")
 const TeamCatalogScript = preload("res://scripts/TeamCatalog.gd")
 const RefereeWatchScript = preload("res://scripts/RefereeWatchUI.gd")
 
@@ -21,7 +22,9 @@ var stadium: Node3D
 var goalkeeper: Node3D
 var kicker: Node3D
 var goal_detector: Node
+var var_stream: Node
 var ball_mesh: MeshInstance3D
+var _last_history_shots: Array = []
 
 # Equipos y Marcador
 var teams: Array[Dictionary] = []
@@ -90,6 +93,7 @@ var replay_panel: PanelContainer
 var referee_watch: Control
 var lbl_scoreboard: Label
 var lbl_mode_chip: Label
+var lbl_var_link: Label
 var lbl_banner: Label
 
 var bar_h_panel: PanelContainer
@@ -146,6 +150,11 @@ func _ready() -> void:
 	add_child(goal_detector)
 	goal_detector.history_loaded.connect(_on_history_loaded)
 	goal_detector.fetch_historial_mongodb()
+
+	var_stream = VarStreamClientScript.new()
+	add_child(var_stream)
+	var_stream.connection_state_changed.connect(_on_var_stream_state_changed)
+	var_stream.setup(self, goal_detector.get_ws_url("/ws/godot"))
 
 	_apply_selected_teams()
 	_show_start_menu()
@@ -919,6 +928,7 @@ func _show_banner(txt: String, col: Color) -> void:
 	)
 
 func _on_history_loaded(shots: Array, latency_ms: int) -> void:
+	_last_history_shots = shots
 	var total: int = shots.size()
 	var goals: int = 0
 	for s in shots:
@@ -989,6 +999,14 @@ func _build_clean_hud_and_start_menu() -> void:
 	lbl_mode_chip.add_theme_font_size_override("font_size", 12)
 	lbl_mode_chip.modulate = Color("#38bdf8")
 	hud_root.add_child(lbl_mode_chip)
+
+	# Indicador discreto de enlace con la Cabina VAR Web Multicámara
+	lbl_var_link = Label.new()
+	lbl_var_link.position = Vector2(22, 74)
+	lbl_var_link.text = "📡 CABINA VAR 4x: CONECTANDO..."
+	lbl_var_link.add_theme_font_size_override("font_size", 11)
+	lbl_var_link.modulate = Color("#fbbf24")
+	hud_root.add_child(lbl_var_link)
 
 	# 2. Smartwatch Oficial del Árbitro FIFA (Esquina Superior Derecha, Vistoso y Animado)
 	referee_watch = RefereeWatchScript.new()
@@ -1342,3 +1360,167 @@ func _add_slider_row(parent: VBoxContainer, title: String, min_v: float, max_v: 
 	s.value_changed.connect(cb)
 	hb.add_child(s)
 	return s
+
+# =============================================================================
+# API DE STREAMING MULTICAMARA & CONTROL REMOTO DESDE CABINA VAR WEB
+# =============================================================================
+
+func get_camera_by_key(cam_key: String) -> Camera3D:
+	return cameras.get(cam_key, null)
+
+func _on_var_stream_state_changed(connected: bool) -> void:
+	if not lbl_var_link:
+		return
+	if connected:
+		lbl_var_link.text = "📡 CABINA VAR 4x: LIVE (%s)" % goal_detector.get_backend_base_url()
+		lbl_var_link.modulate = Color("#34d399")
+	else:
+		lbl_var_link.text = "📡 CABINA VAR 4x: OFFLINE (Reintentando...)"
+		lbl_var_link.modulate = Color("#fbbf24")
+
+func build_var_telemetry_snapshot(slot_keys: Array[String]) -> Dictionary:
+	var kt: Dictionary = teams[kicker_team_idx] if kicker_team_idx < teams.size() else {"short": "LOC"}
+	var gt: Dictionary = teams[gk_team_idx] if gk_team_idx < teams.size() else {"short": "VIS"}
+	var cur_pct: float = GoalDetectorScript.compute_goal_line_penetration_pct(ball_pos)
+	var rear_edge_cm: float = -(ball_pos.z + BALL_RADIUS) * 100.0
+	var vel_kmh: float = ball_vel.length() * 3.6
+	if mode == "replay" and not replay_frames.is_empty():
+		var idx: int = clampi(int(round(replay_index)), 0, replay_frames.size() - 1)
+		vel_kmh = float(replay_frames[idx].get("velKmh", vel_kmh))
+		cur_pct = float(replay_frames[idx].get("pct", cur_pct))
+
+	var watch_state: String = "idle"
+	if goal_declared:
+		watch_state = "gol"
+	elif mode == "replay" or (not ball_in_flight and outcome_detail != "ESPERANDO DISPARO"):
+		watch_state = "gol" if goal_declared else "nogol"
+
+	return {
+		"type": "telemetry",
+		"mode": mode,
+		"activeCam": active_cam_key,
+		"slotCams": slot_keys,
+		"ball": {
+			"x": snappedf(ball_pos.x, 0.001),
+			"y": snappedf(ball_pos.y, 0.001),
+			"z": snappedf(ball_pos.z, 0.001),
+			"velKmh": snappedf(vel_kmh, 0.1),
+			"rearEdgeCm": snappedf(rear_edge_cm, 0.1),
+			"pct": snappedf(cur_pct, 0.1),
+			"maxPct": snappedf(max_penetration_pct, 0.1)
+		},
+		"goalkeeper": {
+			"x": snappedf(goalkeeper.gk_pos.x, 0.01),
+			"z": snappedf(goalkeeper.gk_pos.z, 0.01),
+			"anim": str(goalkeeper.current_anim),
+			"difficulty": str(goalkeeper.difficulty),
+			"saved": saved_by_keeper
+		},
+		"match": {
+			"kickerTeam": str(kt.get("short", "LOC")),
+			"gkTeam": str(gt.get("short", "VIS")),
+			"scoreGoals": score_goals,
+			"scoreSaves": score_saves,
+			"matchSeconds": int(match_seconds),
+			"goalDeclared": goal_declared,
+			"watchState": watch_state,
+			"outcome": outcome_detail
+		},
+		"overlays": {
+			"laser": show_laser,
+			"hawkeye": show_hawkeye,
+			"autoReplay": auto_replay
+		},
+		"replay": {
+			"available": not replay_frames.is_empty(),
+			"playing": replay_playing,
+			"index": snappedf(replay_index, 0.05),
+			"totalFrames": replay_frames.size(),
+			"criticalFrame": critical_frame_idx,
+			"speed": replay_speed
+		}
+	}
+
+func handle_remote_var_command(cmd: Dictionary) -> void:
+	var action: String = str(cmd.get("action", ""))
+	match action:
+		"replay_play":
+			if replay_frames.is_empty():
+				return
+			if mode != "replay":
+				start_replay_playback()
+			else:
+				replay_playing = true
+				if btn_replay_play: btn_replay_play.text = "⏸ Pausar"
+		"replay_pause":
+			if mode == "replay":
+				replay_playing = false
+				if btn_replay_play: btn_replay_play.text = "▶ Reproducir"
+		"replay_toggle":
+			if replay_frames.is_empty():
+				return
+			if mode != "replay":
+				start_replay_playback()
+			else:
+				replay_playing = not replay_playing
+				if btn_replay_play:
+					btn_replay_play.text = "⏸ Pausar" if replay_playing else "▶ Reproducir"
+		"replay_seek":
+			if replay_frames.is_empty():
+				return
+			if mode != "replay":
+				start_replay_playback()
+			replay_playing = false
+			if btn_replay_play: btn_replay_play.text = "▶ Reproducir"
+			replay_index = clampf(float(cmd.get("frame", 0.0)), 0.0, float(max(0, replay_frames.size() - 1)))
+			apply_replay_frame(replay_index)
+		"replay_step":
+			if replay_frames.is_empty():
+				return
+			if mode != "replay":
+				start_replay_playback()
+			replay_playing = false
+			if btn_replay_play: btn_replay_play.text = "▶ Reproducir"
+			var delta: float = float(cmd.get("delta", 1.0))
+			replay_index = clampf(replay_index + delta, 0.0, float(max(0, replay_frames.size() - 1)))
+			apply_replay_frame(replay_index)
+		"replay_critical":
+			if replay_frames.is_empty():
+				return
+			if mode != "replay":
+				start_replay_playback()
+			replay_playing = false
+			if btn_replay_play: btn_replay_play.text = "▶ Reproducir"
+			replay_index = float(clampi(critical_frame_idx, 0, max(0, replay_frames.size() - 1)))
+			apply_replay_frame(replay_index)
+		"replay_speed":
+			replay_speed = clampf(float(cmd.get("speed", 0.25)), 0.05, 2.0)
+		"replay_exit", "reset_ready":
+			if menu_overlay and menu_overlay.visible:
+				_start_match_from_menu()
+			else:
+				_reset_to_ready_position()
+		"toggle_laser":
+			show_laser = not show_laser if not cmd.has("value") else bool(cmd.get("value"))
+		"toggle_hawkeye":
+			show_hawkeye = not show_hawkeye if not cmd.has("value") else bool(cmd.get("value"))
+		"set_main_cam":
+			var ck: String = str(cmd.get("cam", "main"))
+			set_camera_mode(ck)
+		"load_history_shot":
+			if menu_overlay and menu_overlay.visible:
+				_start_match_from_menu()
+			var shot_data = cmd.get("shot", null)
+			if typeof(shot_data) == TYPE_DICTIONARY and not shot_data.is_empty():
+				goal_declared = bool(shot_data.get("fueGol", false))
+				outcome_detail = str(shot_data.get("resultadoDetalle", "REPLAY HISTÓRICO"))
+				start_replay_playback(shot_data)
+			elif cmd.has("id"):
+				var target_id: String = str(cmd.get("id", ""))
+				for s in _last_history_shots:
+					if str(s.get("id", "")) == target_id:
+						goal_declared = bool(s.get("fueGol", false))
+						outcome_detail = str(s.get("resultadoDetalle", "REPLAY HISTÓRICO"))
+						start_replay_playback(s)
+						break
+

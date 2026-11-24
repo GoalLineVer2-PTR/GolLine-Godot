@@ -4,20 +4,49 @@ class_name GoalDetector
 signal history_loaded(shots: Array, latency_ms: int)
 signal shot_saved_success()
 
-const API_DISPAROS_URL: String = "http://localhost:8080/api/Disparos"
-const API_ESTADO_VAR_URL: String = "http://localhost:8080/api/EstadoVAR"
+const DEFAULT_BACKEND_URL: String = "http://localhost:8080"
+const CONFIG_PATH: String = "user://goalline_config.cfg"
 
 const GOAL_HALF_WIDTH: float = 3.66
 const GOAL_HEIGHT: float = 2.44
 const BALL_RADIUS: float = 0.11
 const GOAL_LINE_Z: float = 0.0
 
+var backend_base_url: String = DEFAULT_BACKEND_URL
+var api_disparos_url: String = DEFAULT_BACKEND_URL + "/api/Disparos"
+var api_estado_var_url: String = DEFAULT_BACKEND_URL + "/api/EstadoVAR"
+
 var http_post_disparo: HTTPRequest
 var http_post_var: HTTPRequest
 var http_get_history: HTTPRequest
 var _get_start_ms: int = 0
 
+static func resolve_backend_base_url() -> String:
+	var env_url: String = OS.get_environment("GOALLINE_BACKEND_URL").strip_edges()
+	if env_url != "":
+		return env_url.trim_suffix("/")
+	var cfg := ConfigFile.new()
+	if cfg.load(CONFIG_PATH) == OK:
+		var saved: String = str(cfg.get_value("network", "backend_url", DEFAULT_BACKEND_URL)).strip_edges()
+		if saved != "":
+			return saved.trim_suffix("/")
+	return DEFAULT_BACKEND_URL
+
+static func build_ws_url(base_http_url: String, path: String) -> String:
+	var clean: String = base_http_url.strip_edges().trim_suffix("/")
+	var ws_base: String = clean
+	if clean.begins_with("https://"):
+		ws_base = "wss://" + clean.substr(8)
+	elif clean.begins_with("http://"):
+		ws_base = "ws://" + clean.substr(7)
+	var clean_path: String = path if path.begins_with("/") else "/" + path
+	return ws_base + clean_path
+
 func _ready() -> void:
+	backend_base_url = resolve_backend_base_url()
+	api_disparos_url = backend_base_url + "/api/Disparos"
+	api_estado_var_url = backend_base_url + "/api/EstadoVAR"
+
 	http_post_disparo = HTTPRequest.new()
 	add_child(http_post_disparo)
 	http_post_disparo.request_completed.connect(_on_post_disparo_completed)
@@ -28,6 +57,12 @@ func _ready() -> void:
 	http_get_history = HTTPRequest.new()
 	add_child(http_get_history)
 	http_get_history.request_completed.connect(_on_get_history_completed)
+
+func get_backend_base_url() -> String:
+	return backend_base_url
+
+func get_ws_url(path: String) -> String:
+	return build_ws_url(backend_base_url, path)
 
 static func compute_goal_line_penetration_pct(ball_pos: Vector3) -> float:
 	var front_edge: float = ball_pos.z - BALL_RADIUS
@@ -49,7 +84,7 @@ func post_estado_var(nuevo_estado: String) -> void:
 	http_post_var.cancel_request()
 	var body: String = JSON.stringify({"estado": nuevo_estado})
 	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json"])
-	http_post_var.request(API_ESTADO_VAR_URL, headers, HTTPClient.METHOD_POST, body)
+	http_post_var.request(api_estado_var_url, headers, HTTPClient.METHOD_POST, body)
 
 func send_disparo_to_backend(payload: Dictionary) -> void:
 	if not http_post_disparo:
@@ -57,14 +92,14 @@ func send_disparo_to_backend(payload: Dictionary) -> void:
 	http_post_disparo.cancel_request()
 	var body: String = JSON.stringify(payload)
 	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json"])
-	http_post_disparo.request(API_DISPAROS_URL, headers, HTTPClient.METHOD_POST, body)
+	http_post_disparo.request(api_disparos_url, headers, HTTPClient.METHOD_POST, body)
 
 func fetch_historial_mongodb() -> void:
 	if not http_get_history:
 		return
 	http_get_history.cancel_request()
 	_get_start_ms = Time.get_ticks_msec()
-	http_get_history.request(API_DISPAROS_URL, PackedStringArray(), HTTPClient.METHOD_GET)
+	http_get_history.request(api_disparos_url, PackedStringArray(), HTTPClient.METHOD_GET)
 
 func _on_post_disparo_completed(_result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	if response_code >= 200 and response_code < 300:
