@@ -1,0 +1,31 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Godot-specific ignores
+*.translation
+
+# Imported textures and samples are cached in .godot/imported
+# Keep .import files tracked so Godot preserves import settings across machines
+
+# Mono / C#-specific ignores
+.mono/
+data_*/
+mono_crash.*.json
+
+# Build / export outputs
+export/
+exports/
+build/
+*.exe
+*.pck
+*.apk
+*.aab
+*.ipa
+*.wasm
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

@@ -1,0 +1,30 @@
+; Engine configuration file.
+; GoalLine v2.0 - Simulador 3D GLT & Cabina VAR en Godot 4 (240 Hz Physics)
+
+config_version=5
+
+[application]
+
+config/name="GoalLine v2.0 - Simulador 3D & VAR (Godot 4)"
+config/description="Simulador 3D Goal-Line Technology (240 Hz), Arquero Articulado con IA (Modo Dibu), Estadio La Bombonera y Cabina VAR conectado a .NET 8 y MongoDB."
+run/main_scene="res://scenes/Penal.tscn"
+config/features=PackedStringArray("4.3", "Forward Plus")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[physics]
+
+common/physics_ticks_per_second=240
+common/max_physics_steps_per_frame=8
+3d/default_gravity=9.81
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
