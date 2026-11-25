@@ -17,6 +17,8 @@ const GOAL_LINE_Z: float = 0.0
 const PENALTY_SPOT_Z: float = 11.0
 const MAX_AIM_X_NORM: float = 1.45
 const MAX_AIM_Y_NORM: float = 1.45
+const MAGNUS_COEFF: float = 0.08
+const MAX_SPIN_Y: float = 28.0
 
 var stadium: Node3D
 var goalkeeper: Node3D
@@ -53,6 +55,7 @@ var max_penetration_pct: float = 0.0
 var goal_declared: bool = false
 var hit_goalpost: bool = false
 var saved_by_keeper: bool = false
+var var_nogol_sent: bool = false
 var outcome_detail: String = "ESPERANDO DISPARO"
 
 # Parámetros de disparo y métodos de control
@@ -162,13 +165,13 @@ func _ready() -> void:
 func _setup_environment_and_lights() -> void:
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#040814")
+	env.background_color = Color("#060c1c")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#1e293b")
-	env.ambient_light_energy = 1.2
+	env.ambient_light_color = Color("#334155")
+	env.ambient_light_energy = 1.45
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.42
+	env.glow_intensity = 0.38
 
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = env
@@ -177,26 +180,96 @@ func _setup_environment_and_lights() -> void:
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	sun.position = Vector3(14.0, 26.0, 18.0)
 	sun.look_at_from_position(sun.position, Vector3.ZERO, Vector3.UP)
-	sun.light_energy = 1.48
+	sun.light_energy = 1.65
+	sun.light_color = Color("#fffbeb")
 	sun.shadow_enabled = true
 	add_child(sun)
+
+	# Luz de relleno suave desde el frente del campo para dar volumen a jugadores y pelota
+	var fill_light: DirectionalLight3D = DirectionalLight3D.new()
+	fill_light.position = Vector3(-12.0, 16.0, -14.0)
+	fill_light.look_at_from_position(fill_light.position, Vector3(0.0, 1.0, 6.0), Vector3.UP)
+	fill_light.light_energy = 0.55
+	fill_light.light_color = Color("#bae6fd")
+	fill_light.shadow_enabled = false
+	add_child(fill_light)
 
 func _build_soccer_ball() -> void:
 	ball_mesh = MeshInstance3D.new()
 	var sph: SphereMesh = SphereMesh.new()
 	sph.radius = BALL_RADIUS
 	sph.height = BALL_RADIUS * 2.0
+	sph.radial_segments = 48
+	sph.rings = 24
 	ball_mesh.mesh = sph
+
 	var bmat: StandardMaterial3D = StandardMaterial3D.new()
-	bmat.albedo_color = Color("#f8fafc")
-	var ball_tex: Texture2D = StadiumBuilderScript.load_external_texture("res://assets/sprites/pelota.png")
-	if ball_tex != null:
-		bmat.albedo_texture = ball_tex
-	bmat.roughness = 0.25
-	bmat.metallic = 0.08
+	bmat.albedo_color = Color("#ffffff")
+	bmat.albedo_texture = _generate_fifa_ball_texture()
+	bmat.roughness = 0.24
+	bmat.metallic = 0.04
+	bmat.clearcoat_enabled = true
+	bmat.clearcoat = 0.45
+	bmat.clearcoat_roughness = 0.18
 	ball_mesh.material_override = bmat
 	ball_mesh.position = ball_pos
 	add_child(ball_mesh)
+
+func _generate_fifa_ball_texture() -> ImageTexture:
+	# Textura equirectangular 512x256 con los 12 pentágonos del icosaedro sobre cuero blanco perlado
+	var w: int = 512
+	var h: int = 256
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGB8)
+
+	var phi: float = (1.0 + sqrt(5.0)) * 0.5
+	var raw_verts: Array[Vector3] = [
+		Vector3(0, 1, phi), Vector3(0, -1, phi), Vector3(0, 1, -phi), Vector3(0, -1, -phi),
+		Vector3(1, phi, 0), Vector3(-1, phi, 0), Vector3(1, -phi, 0), Vector3(-1, -phi, 0),
+		Vector3(phi, 0, 1), Vector3(-phi, 0, 1), Vector3(phi, 0, -1), Vector3(-phi, 0, -1)
+	]
+	var pent_centers: Array[Vector3] = []
+	for v in raw_verts:
+		pent_centers.append(v.normalized())
+
+	var col_white := Color("#f8fafc")
+	var col_cream := Color("#e2e8f0")
+	var col_black := Color("#111827")
+	var col_seam := Color("#94a3b8")
+	var col_accent := Color("#0284c7")
+
+	for y in range(h):
+		var v_norm: float = (float(y) + 0.5) / float(h)
+		var theta: float = v_norm * PI
+		var sin_t: float = sin(theta)
+		var cos_t: float = cos(theta)
+		for x in range(w):
+			var u_norm: float = (float(x) + 0.5) / float(w)
+			var lon: float = u_norm * TAU
+			var p := Vector3(sin_t * cos(lon), cos_t, sin_t * sin(lon))
+
+			var d1: float = -2.0
+			var d2: float = -2.0
+			for c in pent_centers:
+				var d: float = p.dot(c)
+				if d > d1:
+					d2 = d1
+					d1 = d
+				elif d > d2:
+					d2 = d
+
+			var col: Color = col_white
+			if d1 > 0.915:
+				col = col_black
+			elif d1 > 0.896:
+				col = col_accent
+			elif (d1 - d2) < 0.022:
+				col = col_seam
+			elif d1 < 0.84:
+				col = col_cream
+			img.set_pixel(x, y, col)
+
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _build_cameras() -> void:
 	# Cámara Ejecutor detrás y ligeramente sobre el hombro del pateador para ver al jugador y el 100% del arco despejado
@@ -324,6 +397,13 @@ func _process(dt: float) -> void:
 			if shot_power >= 1.0: shot_power = 1.0; mouse_charge_dir = -1.0
 			elif shot_power <= 0.18: shot_power = 0.18; mouse_charge_dir = 1.0
 			if slider_power: slider_power.set_value_no_signal(shot_power)
+			if lbl_mode_chip:
+				var curve_pct: int = int(round(shot_curve * 100.0))
+				var curve_dir: String = "RECTO"
+				if curve_pct > 6: curve_dir = "COMBA DER ↷"
+				elif curve_pct < -6: curve_dir = "COMBA IZQ ↶"
+				lbl_mode_chip.text = "⚡ POTENCIA: %d%%   |   🌀 EFECTO: %+d%% (%s)" % [int(round(shot_power * 100.0)), curve_pct, curve_dir]
+				lbl_mode_chip.modulate = Color("#facc15") if absf(shot_curve) > 0.12 else Color("#38bdf8")
 			stadium.update_charge_arrow_3d(true, ball_pos, shot_x * GOAL_HALF_WIDTH, maxf(BALL_RADIUS, shot_y * GOAL_HEIGHT), shot_power, shot_curve)
 
 		if osc_active:
@@ -374,11 +454,17 @@ func _process(dt: float) -> void:
 				replay_index = 0.0
 			apply_replay_frame(replay_index)
 
-	if active_cam_key == "gkPov" and goalkeeper.head:
+	var stream_uses_pov: bool = var_stream != null and var_stream.has_method("is_using_camera") and bool(var_stream.call("is_using_camera", "gkPov"))
+	var stream_uses_drone: bool = var_stream != null and var_stream.has_method("is_using_camera") and bool(var_stream.call("is_using_camera", "freeOrbit"))
+
+	if (active_cam_key == "gkPov" or stream_uses_pov) and goalkeeper.head:
 		var hpos: Vector3 = goalkeeper.head.global_position
 		var cam_pov: Camera3D = cameras["gkPov"]
 		cam_pov.look_at_from_position(hpos + Vector3(0, 0.06, 0.22), ball_pos, Vector3.UP)
-	elif active_cam_key == "freeOrbit":
+
+	if active_cam_key == "freeOrbit" or stream_uses_drone:
+		if stream_uses_drone and active_cam_key != "freeOrbit" and not orbit_dragging:
+			orbit_theta += dt * 0.35
 		var ox: float = orbit_radius * sin(orbit_phi) * sin(orbit_theta)
 		var oy: float = maxf(0.3, orbit_radius * cos(orbit_phi))
 		var oz: float = orbit_radius * sin(orbit_phi) * cos(orbit_theta)
@@ -393,14 +479,14 @@ func _physics_process(dt: float) -> void:
 	var gravity: float = 9.81
 
 	ball_vel.y -= gravity * dt
-	var magnus_accel_x: float = -ball_spin_y * ball_vel.z * 0.025
+	var magnus_accel_x: float = -ball_spin_y * ball_vel.z * MAGNUS_COEFF
 	ball_vel.x += magnus_accel_x * dt
 	ball_vel *= (1.0 - 0.08 * dt)
 	ball_pos += ball_vel * dt
 
 	ball_mesh.position = ball_pos
 	ball_mesh.rotate_x(ball_vel.z * dt * 0.5)
-	ball_mesh.rotate_y(ball_spin_y * dt * 0.4)
+	ball_mesh.rotate_y(ball_spin_y * dt * 1.15)
 
 	var profile: Dictionary = GoalkeeperControllerScript.DIFFICULTY_PROFILES.get(goalkeeper.difficulty, GoalkeeperControllerScript.DIFFICULTY_PROFILES["normal"])
 	var delay: float = goalkeeper.reaction_delay
@@ -446,18 +532,25 @@ func _physics_process(dt: float) -> void:
 		max_penetration_pct = 100.0
 		outcome_detail = "¡GOL VÁLIDO (100% CRUZÓ LA LÍNEA)!"
 		var speed_kmh: float = ball_vel.length() * 3.6
+		goal_detector.post_estado_var("gol")
 		kicker.trigger_reaction(true)
 		_show_banner("⚽ ¡GOL DE %s!  %.1f km/h • 100%%" % [str(teams[kicker_team_idx]["name"]).to_upper(), speed_kmh], Color("#4ade80"))
 		if referee_watch: referee_watch.set_watch_state("gol", "%.0f KM/H • 100%%" % speed_kmh)
 		clock_paused = true
 		stadium.update_jumbotron("gol", "GOL %s • %.1f KM/H" % [str(teams[kicker_team_idx]["short"]), speed_kmh])
 
+	if not goal_declared and not var_nogol_sent and ball_pos.z < -0.15:
+		if not inside_x or not under_y:
+			var_nogol_sent = true
+			goal_detector.post_estado_var("nogol")
+
 	if Engine.get_physics_frames() % 4 == 0:
 		_record_replay_keyframe(pct)
 		stadium.update_ball_trail_3d(replay_frames, replay_frames.size())
 		stadium.update_stadium_dynamics(dt * 4.0, sim_time, ball_pos, pct, show_laser, show_hawkeye)
 
-	if flight_time >= 2.25 or (flight_time > 0.9 and ball_vel.length() < 0.8):
+	var resolved_early: bool = (goal_declared or saved_by_keeper or var_nogol_sent) and flight_time >= 1.15
+	if resolved_early or flight_time >= 2.15 or (flight_time > 0.85 and ball_vel.length() < 0.8):
 		_finish_shot_turn()
 
 func execute_shot(custom_cfg: Dictionary = {}) -> void:
@@ -491,6 +584,7 @@ func _launch_ball_physics(custom_cfg: Dictionary) -> void:
 	goal_declared = false
 	hit_goalpost = false
 	saved_by_keeper = false
+	var_nogol_sent = false
 	outcome_detail = "EN VUELO..."
 
 	var speed_mps: float = 13.5 + pn * 22.5
@@ -498,8 +592,9 @@ func _launch_ball_physics(custom_cfg: Dictionary) -> void:
 	var est_time: float = dist_z / speed_mps
 	var gravity: float = 9.81
 
-	ball_spin_y = cn * 16.5
-	var magnus_offset: float = 0.5 * (-ball_spin_y * 0.32) * est_time * est_time
+	ball_spin_y = cn * MAX_SPIN_Y
+	var magnus_accel_est: float = ball_spin_y * speed_mps * MAGNUS_COEFF
+	var magnus_offset: float = 0.5 * magnus_accel_est * est_time * est_time
 	var vx: float = (tx - magnus_offset) / est_time
 	var vy: float = (ty - BALL_RADIUS + 0.5 * gravity * est_time * est_time) / est_time
 	var vz: float = -speed_mps
@@ -574,6 +669,8 @@ func _check_goalkeeper_collision() -> void:
 			ball_pos = center + normal * (min_d + 0.01)
 			var spd: float = ball_vel.length()
 			ball_vel = normal * maxf(5.5, spd * 0.55)
+			if not saved_by_keeper and not goal_declared:
+				goal_detector.post_estado_var("nogol")
 			saved_by_keeper = true
 			break
 
@@ -752,6 +849,10 @@ func _reset_to_ready_position() -> void:
 	if replay_panel: replay_panel.visible = false
 	if bar_h_panel: bar_h_panel.visible = (control_mode == "two_bars")
 	if bar_v_panel: bar_v_panel.visible = (control_mode == "two_bars")
+	if lbl_mode_chip:
+		var is_bars: bool = (control_mode == "two_bars")
+		lbl_mode_chip.text = "🎮 MODO 2 BARRAS [ESPACIO]" if is_bars else "🖱️ MODO MOUSE: Mantené Clic Izq en el Arco (Subí/Bajá = Efecto Comba)"
+		lbl_mode_chip.modulate = Color("#4ade80") if is_bars else Color("#38bdf8")
 	if btn_osc: btn_osc.text = "🎯 Iniciar 2 Barras (Espacio)"
 	stadium.update_charge_arrow_3d(false, ball_pos, 0, 0, 0, 0)
 	stadium.update_ball_trail_3d([], 0)
@@ -1507,6 +1608,10 @@ func handle_remote_var_command(cmd: Dictionary) -> void:
 		"set_main_cam":
 			var ck: String = str(cmd.get("cam", "main"))
 			set_camera_mode(ck)
+		"drone_orbit":
+			orbit_theta += float(cmd.get("dTheta", 0.0))
+			orbit_phi = clampf(orbit_phi + float(cmd.get("dPhi", 0.0)), 0.18, PI * 0.48)
+			orbit_radius = clampf(orbit_radius + float(cmd.get("dRadius", 0.0)), 2.5, 20.0)
 		"load_history_shot":
 			if menu_overlay and menu_overlay.visible:
 				_start_match_from_menu()

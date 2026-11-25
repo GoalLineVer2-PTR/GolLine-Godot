@@ -4,7 +4,7 @@ class_name GoalDetector
 signal history_loaded(shots: Array, latency_ms: int)
 signal shot_saved_success()
 
-const DEFAULT_BACKEND_URL: String = "http://localhost:8080"
+const DEFAULT_BACKEND_URL: String = "http://127.0.0.1:8080"
 const CONFIG_PATH: String = "user://goalline_config.cfg"
 
 const GOAL_HALF_WIDTH: float = 3.66
@@ -13,6 +13,7 @@ const BALL_RADIUS: float = 0.11
 const GOAL_LINE_Z: float = 0.0
 
 var backend_base_url: String = DEFAULT_BACKEND_URL
+var api_key: String = ""
 var api_disparos_url: String = DEFAULT_BACKEND_URL + "/api/Disparos"
 var api_estado_var_url: String = DEFAULT_BACKEND_URL + "/api/EstadoVAR"
 
@@ -44,6 +45,7 @@ static func build_ws_url(base_http_url: String, path: String) -> String:
 
 func _ready() -> void:
 	backend_base_url = resolve_backend_base_url()
+	api_key = OS.get_environment("GOALLINE_API_KEY").strip_edges()
 	api_disparos_url = backend_base_url + "/api/Disparos"
 	api_estado_var_url = backend_base_url + "/api/EstadoVAR"
 
@@ -62,7 +64,17 @@ func get_backend_base_url() -> String:
 	return backend_base_url
 
 func get_ws_url(path: String) -> String:
-	return build_ws_url(backend_base_url, path)
+	var url: String = build_ws_url(backend_base_url, path)
+	if api_key != "":
+		var sep: String = "&" if url.contains("?") else "?"
+		url += "%sapiKey=%s" % [sep, api_key.uri_encode()]
+	return url
+
+func _build_json_headers() -> PackedStringArray:
+	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json"])
+	if api_key != "":
+		headers.append("X-Api-Key: " + api_key)
+	return headers
 
 static func compute_goal_line_penetration_pct(ball_pos: Vector3) -> float:
 	var front_edge: float = ball_pos.z - BALL_RADIUS
@@ -83,16 +95,14 @@ func post_estado_var(nuevo_estado: String) -> void:
 		return
 	http_post_var.cancel_request()
 	var body: String = JSON.stringify({"estado": nuevo_estado})
-	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json"])
-	http_post_var.request(api_estado_var_url, headers, HTTPClient.METHOD_POST, body)
+	http_post_var.request(api_estado_var_url, _build_json_headers(), HTTPClient.METHOD_POST, body)
 
 func send_disparo_to_backend(payload: Dictionary) -> void:
 	if not http_post_disparo:
 		return
 	http_post_disparo.cancel_request()
 	var body: String = JSON.stringify(payload)
-	var headers: PackedStringArray = PackedStringArray(["Content-Type: application/json"])
-	http_post_disparo.request(api_disparos_url, headers, HTTPClient.METHOD_POST, body)
+	http_post_disparo.request(api_disparos_url, _build_json_headers(), HTTPClient.METHOD_POST, body)
 
 func fetch_historial_mongodb() -> void:
 	if not http_get_history:

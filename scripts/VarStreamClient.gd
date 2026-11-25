@@ -68,6 +68,9 @@ func set_slot_camera(slot_idx: int, cam_key: String) -> void:
 		return
 	slot_cam_keys[slot_idx] = cam_key
 
+func is_using_camera(cam_key: String) -> bool:
+	return _is_connected and slot_cam_keys.has(cam_key)
+
 func _process(dt: float) -> void:
 	if _controller == null:
 		return
@@ -187,7 +190,7 @@ func _handle_remote_command(cmd: Dictionary) -> void:
 
 	if action == "switch_net_cam":
 		var net_cam: String = str(cmd.get("cam", "behindNet"))
-		if net_cam == "behindNet" or net_cam == "gkPov":
+		if net_cam == "behindNet" or net_cam == "gkPov" or net_cam == "freeOrbit":
 			set_slot_camera(3, net_cam)
 			_send_telemetry_packet()
 		return

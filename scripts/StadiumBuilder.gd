@@ -162,7 +162,7 @@ func _build_fifa_goal_and_glt_laser() -> void:
 	crossbar.position = Vector3(0.0, GOAL_HEIGHT, post_z)
 	goal_group.add_child(crossbar)
 
-	var net_mat: StandardMaterial3D = _make_mat(Color("#e2e8f0"), 0.7, 0.0, Color.BLACK, 0.0, 0.24)
+	var net_mat: StandardMaterial3D = _build_goal_net_material()
 	var back_net: MeshInstance3D = MeshInstance3D.new()
 	var bn_box: BoxMesh = BoxMesh.new()
 	bn_box.size = Vector3(GOAL_WIDTH, GOAL_HEIGHT, 0.02)
@@ -281,9 +281,9 @@ func update_charge_arrow_3d(is_vis: bool, start_pos: Vector3, target_x_w: float,
 	var reach_frac: float = clampf((power_n - 0.15) / 0.85, 0.15, 0.98)
 	var end_pos: Vector3 = Vector3(target_x_w, target_y_w, GOAL_LINE_Z)
 
-	# Curvatura lateral y vertical (efecto carambola / comba al subir o bajar el mouse)
-	var lateral_arc: float = -curve_n * 2.15
-	var vertical_lift: float = (0.55 + power_n * 0.85) + curve_n * 0.45
+	# Curvatura lateral calibrada con la aceleración Magnus real (comba al subir/bajar el mouse)
+	var lateral_arc: float = -curve_n * 1.45
+	var vertical_lift: float = 0.55 + power_n * 0.75
 
 	var prev_pt: Vector3 = start_pos
 	var tip_pt: Vector3 = start_pos
@@ -347,101 +347,283 @@ func update_ball_trail_3d(frames: Array, max_index: int) -> void:
 		else:
 			trail_dots[i].visible = false
 
+func _build_goal_net_material() -> StandardMaterial3D:
+	var sz: int = 128
+	var img: Image = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var cord := Color(0.95, 0.97, 1.0, 0.78)
+	var knot := Color(1.0, 1.0, 1.0, 0.92)
+	for y in range(sz):
+		for x in range(sz):
+			var on_v: bool = (x % 16) <= 1
+			var on_h: bool = (y % 16) <= 1
+			if on_v and on_h:
+				img.set_pixel(x, y, knot)
+			elif on_v or on_h:
+				img.set_pixel(x, y, cord)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color("#ffffff")
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.65
+	m.uv1_scale = Vector3(6.0, 3.0, 1.0)
+	return m
+
 func _build_la_bombonera_stands_and_palcos() -> void:
 	var stands: Node3D = Node3D.new()
 	stands.name = "LaBomboneraGrandstands"
 	add_child(stands)
 
 	var crowd_tex: Texture2D = load_external_texture("res://assets/textures/popu_29_baseColor.jpg")
-	var navy_mat: StandardMaterial3D = _make_mat(Color("#0b1d3a"), 0.85)
-	var blue_tier_mat: StandardMaterial3D = _make_mat(Color("#153874"), 0.78, 0.0, Color.BLACK, 0.0, 1.0, crowd_tex)
-	var gold_band_mat: StandardMaterial3D = _make_mat(Color("#facc15"), 0.38, 0.15, Color("#facc15"), 0.25)
-	var led_mat: StandardMaterial3D = _make_mat(Color("#0284c7"), 0.3, 0.1, Color("#38bdf8"), 1.1)
+	var seat_tex: Texture2D = load_external_texture("res://assets/textures/butaca11_baseColor.png")
+	var concrete_mat: StandardMaterial3D = _make_mat(Color("#1e293b"), 0.88)
+	var concrete_dark: StandardMaterial3D = _make_mat(Color("#0f172a"), 0.92)
+	var navy_mat: StandardMaterial3D = _make_mat(Color("#0b1d3a"), 0.82)
+	var tier_step_mat: StandardMaterial3D = _make_mat(Color("#1e3a6e"), 0.78, 0.0, Color.BLACK, 0.0, 1.0, seat_tex if seat_tex != null else crowd_tex)
+	tier_step_mat.uv1_scale = Vector3(14.0, 2.0, 2.0)
+	var upper_step_mat: StandardMaterial3D = _make_mat(Color("#172d56"), 0.80, 0.0, Color.BLACK, 0.0, 1.0, crowd_tex)
+	upper_step_mat.uv1_scale = Vector3(10.0, 2.0, 2.0)
+	var gold_band_mat: StandardMaterial3D = _make_mat(Color("#facc15"), 0.36, 0.16, Color("#facc15"), 0.18)
+	var glass_rail_mat: StandardMaterial3D = _make_mat(Color("#93c5fd"), 0.12, 0.25, Color("#38bdf8"), 0.08, 0.28)
+	var steel_mat: StandardMaterial3D = _make_mat(Color("#64748b"), 0.35, 0.72)
+	var led_mat: StandardMaterial3D = _make_mat(Color("#0284c7"), 0.28, 0.1, Color("#38bdf8"), 1.15)
+	var vomitory_mat: StandardMaterial3D = _make_mat(Color("#030712"), 0.95)
 
-	var back_led: MeshInstance3D = MeshInstance3D.new()
-	var bled_box: BoxMesh = BoxMesh.new()
-	bled_box.size = Vector3(44.0, 1.05, 0.25)
+	# Cartelería LED perimetral detrás y a los costados del campo
+	var back_led := MeshInstance3D.new()
+	var bled_box := BoxMesh.new()
+	bled_box.size = Vector3(46.0, 1.05, 0.28)
 	back_led.mesh = bled_box
 	back_led.material_override = led_mat
 	back_led.position = Vector3(0.0, 0.55, -5.8)
 	stands.add_child(back_led)
 
-	var tier_y: Array[float] = [2.6, 7.6, 13.0]
-	var tier_z: Array[float] = [-12.5, -17.0, -21.5]
-	var tier_w: Array[float] = [46.0, 50.0, 54.0]
-	var tier_h: Array[float] = [4.2, 4.6, 5.0]
-	var tier_d: Array[float] = [7.0, 6.5, 6.0]
+	# Muro bajo de contención + acrílico transparente detrás del arco
+	var low_wall := MeshInstance3D.new()
+	var lw_box := BoxMesh.new()
+	lw_box.size = Vector3(48.0, 1.35, 0.45)
+	low_wall.mesh = lw_box
+	low_wall.material_override = concrete_mat
+	low_wall.position = Vector3(0.0, 0.68, -8.4)
+	stands.add_child(low_wall)
 
-	for idx in range(3):
-		var tier: MeshInstance3D = MeshInstance3D.new()
-		var tbox: BoxMesh = BoxMesh.new()
-		tbox.size = Vector3(tier_w[idx], tier_h[idx], tier_d[idx])
-		tier.mesh = tbox
-		tier.material_override = blue_tier_mat if idx != 1 else navy_mat
-		tier.position = Vector3(0.0, tier_y[idx], tier_z[idx])
-		stands.add_child(tier)
+	var low_glass := MeshInstance3D.new()
+	var lg_box := BoxMesh.new()
+	lg_box.size = Vector3(48.0, 1.05, 0.06)
+	low_glass.mesh = lg_box
+	low_glass.material_override = glass_rail_mat
+	low_glass.position = Vector3(0.0, 1.85, -8.22)
+	stands.add_child(low_glass)
 
-		var fascia: MeshInstance3D = MeshInstance3D.new()
-		var fbox: BoxMesh = BoxMesh.new()
-		fbox.size = Vector3(tier_w[idx], 0.75, 0.35)
+	# 3 Bandejas escalonadas reales (Cabecera detrás del arco) con bocas de acceso y barandas
+	var tier_base_y: Array[float] = [1.4, 6.2, 11.4]
+	var tier_base_z: Array[float] = [-9.0, -14.2, -19.4]
+	var tier_w: Array[float] = [48.0, 52.0, 56.0]
+	var steps_per_tier: int = 6
+
+	var fan_positions: Array[Vector3] = []
+	for t_idx in range(3):
+		var by: float = tier_base_y[t_idx]
+		var bz: float = tier_base_z[t_idx]
+		var tw: float = tier_w[t_idx]
+
+		# Fascia frontal azul y oro + baranda metálica
+		var fascia := MeshInstance3D.new()
+		var fbox := BoxMesh.new()
+		fbox.size = Vector3(tw, 0.85, 0.40)
 		fascia.mesh = fbox
-		fascia.material_override = gold_band_mat
-		fascia.position = Vector3(0.0, tier_y[idx] + tier_h[idx] * 0.45, tier_z[idx] + tier_d[idx] * 0.51)
+		fascia.material_override = gold_band_mat if t_idx == 1 else navy_mat
+		fascia.position = Vector3(0.0, by - 0.15, bz + 0.55)
 		stands.add_child(fascia)
 
-	var ribbon_gold: StandardMaterial3D = _make_mat(Color("#facc15"), 0.5, 0.0, Color("#facc15"), 0.2)
-	var ribbon_blue: StandardMaterial3D = _make_mat(Color("#1d4ed8"), 0.5, 0.0, Color("#1d4ed8"), 0.2)
-	var rib_xs: Array[float] = [-14.0, -7.0, 0.0, 7.0, 14.0]
-	for i in range(rib_xs.size()):
-		var rx: float = rib_xs[i]
-		var rib: MeshInstance3D = MeshInstance3D.new()
-		var rbox: BoxMesh = BoxMesh.new()
-		rbox.size = Vector3(1.6, 14.5, 0.3)
-		rib.mesh = rbox
-		rib.material_override = ribbon_gold if (i % 2 == 0) else ribbon_blue
-		rib.rotation_degrees = Vector3(24.0, 0.0, 0.0)
-		rib.position = Vector3(rx, 7.5, -14.0)
-		stands.add_child(rib)
+		var rail := MeshInstance3D.new()
+		var rbox := BoxMesh.new()
+		rbox.size = Vector3(tw, 0.08, 0.08)
+		rail.mesh = rbox
+		rail.material_override = steel_mat
+		rail.position = Vector3(0.0, by + 0.72, bz + 0.72)
+		stands.add_child(rail)
 
-	var palcos_tower: MeshInstance3D = MeshInstance3D.new()
-	var pbox: BoxMesh = BoxMesh.new()
-	pbox.size = Vector3(4.5, 16.5, 36.0)
+		# 6 escalones reales por bandeja
+		for s in range(steps_per_tier):
+			var sy: float = by + float(s) * 0.68
+			var sz_pos: float = bz - float(s) * 0.88
+			var step_m := MeshInstance3D.new()
+			var sbox := BoxMesh.new()
+			sbox.size = Vector3(tw, 0.68, 0.96)
+			step_m.mesh = sbox
+			step_m.material_override = tier_step_mat if t_idx == 0 else upper_step_mat
+			step_m.position = Vector3(0.0, sy, sz_pos)
+			stands.add_child(step_m)
+
+			# Sembrar posiciones de hinchas ordenados sobre cada escalón
+			var seats_row: int = 18 if t_idx < 2 else 14
+			for k in range(seats_row):
+				var sx_seat: float = lerpf(-tw * 0.46, tw * 0.46, (float(k) + 0.5) / float(seats_row)) + randf_range(-0.35, 0.35)
+				if absf(sx_seat) < 1.3 or absf(absf(sx_seat) - 11.5) < 1.1:
+					continue # Dejar libres los pasillos/escaleras
+				fan_positions.append(Vector3(sx_seat, sy + 0.34, sz_pos + 0.06))
+
+		# Pasillos verticales (escaleras amarillas) y bocas de acceso (vomitorios oscuros)
+		for vx in [-11.5, 0.0, 11.5]:
+			var vom := MeshInstance3D.new()
+			var vbox := BoxMesh.new()
+			vbox.size = Vector3(2.2, 2.0, 0.55)
+			vom.mesh = vbox
+			vom.material_override = vomitory_mat
+			vom.position = Vector3(vx, by + 1.35, bz - 0.85)
+			stands.add_child(vom)
+
+		# Columnas estructurales de hormigón
+		for cx in [-22.0, -11.0, 11.0, 22.0]:
+			var col_m := MeshInstance3D.new()
+			var cbox := BoxMesh.new()
+			cbox.size = Vector3(0.65, 5.2, 0.65)
+			col_m.mesh = cbox
+			col_m.material_override = concrete_dark
+			col_m.position = Vector3(cx, by + 2.2, bz - 4.8)
+			stands.add_child(col_m)
+
+	# Techo voladizo metálico sobre la 3ra bandeja
+	var roof := MeshInstance3D.new()
+	var roof_box := BoxMesh.new()
+	roof_box.size = Vector3(58.0, 0.45, 9.5)
+	roof.mesh = roof_box
+	roof.material_override = concrete_dark
+	roof.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
+	roof.position = Vector3(0.0, 17.6, -21.0)
+	stands.add_child(roof)
+
+	# Tribuna Lateral Izquierda escalonada (cierra el estadio para la vista DRONE 360°)
+	for t_idx in range(2):
+		var ly: float = 1.6 + float(t_idx) * 4.8
+		var lx: float = -24.5 - float(t_idx) * 4.2
+		for s in range(5):
+			var lstep := MeshInstance3D.new()
+			var lsbox := BoxMesh.new()
+			lsbox.size = Vector3(0.95, 0.72, 38.0)
+			lstep.mesh = lsbox
+			lstep.material_override = tier_step_mat if t_idx == 0 else upper_step_mat
+			lstep.position = Vector3(lx - float(s) * 0.88, ly + float(s) * 0.70, 5.0)
+			stands.add_child(lstep)
+		var lfascia := MeshInstance3D.new()
+		var lfbox := BoxMesh.new()
+		lfbox.size = Vector3(0.40, 0.85, 38.0)
+		lfascia.mesh = lfbox
+		lfascia.material_override = gold_band_mat if t_idx == 1 else navy_mat
+		lfascia.position = Vector3(lx + 0.55, ly - 0.1, 5.0)
+		stands.add_child(lfascia)
+
+	# Torre de Palcos VIP (Derecha) con cabinas, marcos, vidrios iluminados y techo
+	var palcos_tower := MeshInstance3D.new()
+	var pbox := BoxMesh.new()
+	pbox.size = Vector3(4.8, 16.5, 38.0)
 	palcos_tower.mesh = pbox
-	palcos_tower.material_override = navy_mat
-	palcos_tower.position = Vector3(25.2, 8.25, 2.0)
+	palcos_tower.material_override = concrete_mat
+	palcos_tower.position = Vector3(25.6, 8.25, 4.0)
 	stands.add_child(palcos_tower)
 
-	var glass_mat: StandardMaterial3D = _make_mat(Color("#fef08a"), 0.2, 0.3, Color("#fde047"), 0.75)
+	var vip_glass_mat: StandardMaterial3D = _make_mat(Color("#fef3c7"), 0.18, 0.35, Color("#fde68a"), 0.65)
 	for floor_i in range(4):
-		var balcony: MeshInstance3D = MeshInstance3D.new()
-		var bbox: BoxMesh = BoxMesh.new()
-		bbox.size = Vector3(0.25, 1.4, 33.5)
-		balcony.mesh = bbox
-		balcony.material_override = glass_mat if floor_i != 1 else gold_band_mat
-		balcony.position = Vector3(22.9, 3.2 + float(floor_i) * 3.4, 2.0)
-		stands.add_child(balcony)
+		var fy_vip: float = 2.8 + float(floor_i) * 3.4
+		var slab := MeshInstance3D.new()
+		var sbox := BoxMesh.new()
+		sbox.size = Vector3(1.1, 0.42, 37.0)
+		slab.mesh = sbox
+		slab.material_override = gold_band_mat if floor_i == 1 else navy_mat
+		slab.position = Vector3(23.1, fy_vip - 1.0, 4.0)
+		stands.add_child(slab)
 
-	var fan_colors: Array[StandardMaterial3D] = [
-		_make_mat(Color("#facc15"), 0.5, 0.0, Color("#facc15"), 0.3),
-		_make_mat(Color("#1d4ed8"), 0.5, 0.0, Color("#1d4ed8"), 0.2),
-		_make_mat(Color("#38bdf8"), 0.5, 0.0)
+		for box_i in range(8):
+			var bz_vip: float = -11.5 + float(box_i) * 4.4
+			var win := MeshInstance3D.new()
+			var wbox := BoxMesh.new()
+			wbox.size = Vector3(0.18, 1.75, 3.6)
+			win.mesh = wbox
+			win.material_override = vip_glass_mat
+			win.position = Vector3(23.15, fy_vip, bz_vip)
+			stands.add_child(win)
+
+			var mullion := MeshInstance3D.new()
+			var mbox := BoxMesh.new()
+			mbox.size = Vector3(0.32, 2.6, 0.22)
+			mullion.mesh = mbox
+			mullion.material_override = concrete_dark
+			mullion.position = Vector3(23.1, fy_vip, bz_vip + 2.15)
+			stands.add_child(mullion)
+
+	# Hinchada 3D con silueta humana real (torso con camiseta + cabeza con piel) sobre los escalones
+	var shirt_mats: Array[StandardMaterial3D] = [
+		_make_mat(Color("#1d4ed8"), 0.65),
+		_make_mat(Color("#facc15"), 0.60),
+		_make_mat(Color("#38bdf8"), 0.65),
+		_make_mat(Color("#f1f5f9"), 0.65),
+		_make_mat(Color("#0f172a"), 0.70)
 	]
-	var fan_mesh: SphereMesh = SphereMesh.new()
-	fan_mesh.radius = 0.22
-	fan_mesh.height = 0.55
+	var skin_mats: Array[StandardMaterial3D] = [
+		_make_mat(Color("#e2ad87"), 0.55),
+		_make_mat(Color("#c68b63"), 0.55),
+		_make_mat(Color("#8d5a3b"), 0.55)
+	]
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = 0.16
+	torso_mesh.height = 0.52
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.115
+	head_mesh.height = 0.24
 
-	for i in range(110):
-		var fan: MeshInstance3D = MeshInstance3D.new()
-		fan.mesh = fan_mesh
-		fan.material_override = fan_colors[i % fan_colors.size()]
-		var fx: float = randf_range(-21.0, 21.0)
-		var tier_idx: int = i % 3
-		var fy: float = 4.9 + float(tier_idx) * 5.0 + randf_range(0.0, 0.8)
-		var fz: float = -11.2 - float(tier_idx) * 4.5 + randf_range(-1.2, 1.2)
-		fan.position = Vector3(fx, fy, fz)
-		stands.add_child(fan)
-		crowd_nodes.append(fan)
-		crowd_base_y.append(fy)
+	for i in range(fan_positions.size()):
+		var fpos: Vector3 = fan_positions[i]
+		var fan_root := Node3D.new()
+		fan_root.position = fpos
+
+		var t_inst := MeshInstance3D.new()
+		t_inst.mesh = torso_mesh
+		t_inst.material_override = shirt_mats[i % shirt_mats.size()]
+		t_inst.position = Vector3(0.0, 0.28, 0.0)
+		t_inst.scale = Vector3(1.12, 1.0, 0.72)
+		fan_root.add_child(t_inst)
+
+		var h_inst := MeshInstance3D.new()
+		h_inst.mesh = head_mesh
+		h_inst.material_override = skin_mats[i % skin_mats.size()]
+		h_inst.position = Vector3(0.0, 0.64, 0.0)
+		fan_root.add_child(h_inst)
+
+		stands.add_child(fan_root)
+		crowd_nodes.append(fan_root)
+		crowd_base_y.append(fpos.y)
+
+	# 4 Torres de Reflectores metálicas en las esquinas del estadio
+	var tower_coords: Array[Vector3] = [
+		Vector3(-26.0, 0.0, -23.0),
+		Vector3(26.0, 0.0, -23.0),
+		Vector3(-26.0, 0.0, 22.0),
+		Vector3(26.0, 0.0, 22.0)
+	]
+	var lamp_mat: StandardMaterial3D = _make_mat(Color("#ffffff"), 0.15, 0.0, Color("#f8fafc"), 2.4)
+	for tc in tower_coords:
+		var pole := MeshInstance3D.new()
+		var pcyl := CylinderMesh.new()
+		pcyl.top_radius = 0.24
+		pcyl.bottom_radius = 0.42
+		pcyl.height = 24.0
+		pole.mesh = pcyl
+		pole.material_override = steel_mat
+		pole.position = Vector3(tc.x, 12.0, tc.z)
+		stands.add_child(pole)
+
+		var head_lamp := MeshInstance3D.new()
+		var hbox := BoxMesh.new()
+		hbox.size = Vector3(3.8, 1.8, 0.45)
+		head_lamp.mesh = hbox
+		head_lamp.material_override = lamp_mat
+		head_lamp.position = Vector3(tc.x, 24.2, tc.z)
+		head_lamp.look_at_from_position(head_lamp.position, Vector3(0.0, 1.0, 4.0), Vector3.UP)
+		stands.add_child(head_lamp)
 
 func _build_jumbotron_and_floodlights() -> void:
 	var jumbo_group: Node3D = Node3D.new()
