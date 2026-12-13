@@ -1612,6 +1612,48 @@ func handle_remote_var_command(cmd: Dictionary) -> void:
 			orbit_theta += float(cmd.get("dTheta", 0.0))
 			orbit_phi = clampf(orbit_phi + float(cmd.get("dPhi", 0.0)), 0.18, PI * 0.48)
 			orbit_radius = clampf(orbit_radius + float(cmd.get("dRadius", 0.0)), 2.5, 20.0)
+		"run_preset":
+			if menu_overlay and menu_overlay.visible:
+				_start_match_from_menu()
+			var preset_name: String = str(cmd.get("preset", "top_corner_goal"))
+			run_scenario_preset(preset_name)
+		"set_control_mode":
+			if menu_overlay and menu_overlay.visible:
+				_start_match_from_menu()
+			var cm: String = str(cmd.get("mode", "mouse_arrow"))
+			set_control_mode(cm)
+			if cm == "two_bars" and bool(cmd.get("start_osc", false)):
+				_advance_two_bar_oscillator()
+		"toggle_drawer":
+			if menu_overlay and menu_overlay.visible:
+				_start_match_from_menu()
+			if drawer_panel:
+				drawer_panel.visible = bool(cmd.get("open", not drawer_panel.visible))
+		"show_menu":
+			if bool(cmd.get("open", true)):
+				_show_start_menu()
+			else:
+				_start_match_from_menu()
+		"preview_charge_arrow":
+			if menu_overlay and menu_overlay.visible:
+				_start_match_from_menu()
+			set_control_mode("mouse_arrow")
+			shot_x = float(cmd.get("x", -0.78))
+			shot_y = float(cmd.get("y", 0.82))
+			shot_power = float(cmd.get("power", 0.84))
+			shot_curve = float(cmd.get("curve", -0.68))
+			_sync_sliders()
+			mouse_charging = false
+			if lbl_mode_chip:
+				var c_pct: int = int(round(shot_curve * 100.0))
+				var c_dir: String = "COMBA IZQ ↶" if c_pct < -6 else ("COMBA DER ↷" if c_pct > 6 else "RECTO")
+				lbl_mode_chip.text = "⚡ POTENCIA: %d%%   |   🌀 EFECTO: %+d%% (%s)" % [int(round(shot_power * 100.0)), c_pct, c_dir]
+				lbl_mode_chip.modulate = Color("#facc15")
+			stadium.update_charge_arrow_3d(true, ball_pos, shot_x * GOAL_HALF_WIDTH, maxf(BALL_RADIUS, shot_y * GOAL_HEIGHT), shot_power, shot_curve)
+		"capture_screenshot":
+			var out_path: String = str(cmd.get("path", ""))
+			if out_path != "":
+				_capture_viewport_png(out_path)
 		"load_history_shot":
 			if menu_overlay and menu_overlay.visible:
 				_start_match_from_menu()
@@ -1628,4 +1670,17 @@ func handle_remote_var_command(cmd: Dictionary) -> void:
 						outcome_detail = str(s.get("resultadoDetalle", "REPLAY HISTÓRICO"))
 						start_replay_playback(s)
 						break
+
+func _capture_viewport_png(out_path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return
+	var img: Image = vp.get_texture().get_image()
+	if img != null and not img.is_empty():
+		var dir_path: String = out_path.get_base_dir()
+		if dir_path != "":
+			DirAccess.make_dir_recursive_absolute(dir_path)
+		img.save_png(out_path)
+
 

@@ -4,7 +4,8 @@ class_name GoalDetector
 signal history_loaded(shots: Array, latency_ms: int)
 signal shot_saved_success()
 
-const DEFAULT_BACKEND_URL: String = "http://127.0.0.1:8080"
+const DEFAULT_BACKEND_URL: String = "https://goalline-backend.proudhill-07aab6b9.brazilsouth.azurecontainerapps.io"
+const DEFAULT_API_KEY: String = "6c004a94d0a8e92195c09c26b9671cc282f5f1bf8fe42a7b4a06685bcf3bb6f6"
 const CONFIG_PATH: String = "user://goalline_config.cfg"
 
 const GOAL_HALF_WIDTH: float = 3.66
@@ -13,7 +14,7 @@ const BALL_RADIUS: float = 0.11
 const GOAL_LINE_Z: float = 0.0
 
 var backend_base_url: String = DEFAULT_BACKEND_URL
-var api_key: String = ""
+var api_key: String = DEFAULT_API_KEY
 var api_disparos_url: String = DEFAULT_BACKEND_URL + "/api/Disparos"
 var api_estado_var_url: String = DEFAULT_BACKEND_URL + "/api/EstadoVAR"
 
@@ -33,6 +34,17 @@ static func resolve_backend_base_url() -> String:
 			return saved.trim_suffix("/")
 	return DEFAULT_BACKEND_URL
 
+static func resolve_api_key() -> String:
+	var env_key: String = OS.get_environment("GOALLINE_API_KEY").strip_edges()
+	if env_key != "":
+		return env_key
+	var cfg := ConfigFile.new()
+	if cfg.load(CONFIG_PATH) == OK:
+		var saved: String = str(cfg.get_value("network", "api_key", DEFAULT_API_KEY)).strip_edges()
+		if saved != "":
+			return saved
+	return DEFAULT_API_KEY
+
 static func build_ws_url(base_http_url: String, path: String) -> String:
 	var clean: String = base_http_url.strip_edges().trim_suffix("/")
 	var ws_base: String = clean
@@ -45,7 +57,7 @@ static func build_ws_url(base_http_url: String, path: String) -> String:
 
 func _ready() -> void:
 	backend_base_url = resolve_backend_base_url()
-	api_key = OS.get_environment("GOALLINE_API_KEY").strip_edges()
+	api_key = resolve_api_key()
 	api_disparos_url = backend_base_url + "/api/Disparos"
 	api_estado_var_url = backend_base_url + "/api/EstadoVAR"
 

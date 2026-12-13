@@ -16,7 +16,7 @@ const RECONNECT_INTERVAL: float = 2.5
 var slot_cam_keys: Array[String] = ["main", "varLeft", "topDown", "behindNet"]
 
 var _controller: Node = null
-var _ws_url: String = "ws://localhost:8080/ws/godot"
+var _ws_url: String = "wss://goalline-backend.proudhill-07aab6b9.brazilsouth.azurecontainerapps.io/ws/godot"
 var _ws: WebSocketPeer = WebSocketPeer.new()
 var _is_connected: bool = false
 var _reconnect_timer: float = 0.0
